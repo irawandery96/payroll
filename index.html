@@ -206,6 +206,23 @@ td.ket{text-align:left;font-size:10px}
 .sisa{font-size:12px;color:var(--warn);margin-top:8px;font-weight:bold}
 details.manual{margin-top:12px;border:1px dashed #c5ced9;border-radius:10px;padding:8px 10px}
 details.manual summary{cursor:pointer;font-size:14px;color:var(--pri);font-weight:bold}
+.wc .sm-top{align-items:center}
+.sg{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:10px}
+.sg.paid{border-color:#9ad8b2;background:#f4fbf7}
+.sg.unpaid{border-color:#f3cf8a;background:#fffaf0}
+.sg-title{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px;font-weight:bold}
+.sg .trio>div{background:#fff}
+.sg .trio .hl{background:var(--pri-s)}
+.sgact{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.sgact .btn{flex:1 1 130px;padding:11px 8px;font-size:15px}
+.bd.mute{background:#eef1f5;color:var(--mut)}
+.bd.mid{background:#e8f0f8;color:var(--pri)}
+.days div.cv{background:#e6f6ec;border-color:#9ad8b2}
+.legend{font-size:12px;color:var(--mut);margin-top:6px}
+details.mini{margin-top:12px;border-top:1px solid var(--line);padding-top:6px}
+details.mini summary{cursor:pointer;font-size:14px;color:var(--pri);font-weight:bold;padding:6px 0}
+.navp{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.navp button{flex:1;padding:9px 10px;border:1px solid #c5ced9;border-radius:18px;background:#fff;font-size:14px}
 @media print{
   .appbar,.tabbar,.noprint,#snack,#saveBar,.vhead,.range,.modal{display:none!important}
   body.printing-slip #app,body.printing-slip #login{display:none!important}
@@ -698,7 +715,9 @@ function initRangeBars() {
     $(id).innerHTML = '<div class="range"><div class="lbl">Pilih periode</div><div class="presets">' +
       PRESETS.map(x => '<button type="button" data-p="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
       '<div class="row" style="margin:0"><label class="fld">Dari tanggal<input type="date" id="' + p + 'Dari"></label>' +
-      '<label class="fld">Sampai tanggal<input type="date" id="' + p + 'Sampai"></label></div><div class="rtxt" id="' + p + 'Txt"></div></div>';
+      '<label class="fld">Sampai tanggal<input type="date" id="' + p + 'Sampai"></label></div><div class="rtxt" id="' + p + 'Txt"></div>' +
+      '<div class="navp"><button type="button" data-n="-1">‹ Periode sebelumnya</button><button type="button" data-n="1">Periode berikutnya ›</button></div></div>';
+    $(id).querySelectorAll('.navp button').forEach(b => b.onclick = () => { const n = nDays(range.dari, range.sampai) * Number(b.dataset.n); range = { dari: addDays(range.dari, n), sampai: addDays(range.sampai, n) }; rangeChanged(); });
     $(id).querySelectorAll('.presets button').forEach(b => b.onclick = () => { range = presetRange(b.dataset.p); rangeChanged(); });
     $(p + 'Dari').onchange = () => { if ($(p + 'Dari').value) { range.dari = $(p + 'Dari').value; if (range.sampai < range.dari) range.sampai = range.dari; rangeChanged(); } };
     $(p + 'Sampai').onchange = () => { if ($(p + 'Sampai').value) { range.sampai = $(p + 'Sampai').value; if (range.dari > range.sampai) range.dari = range.sampai; rangeChanged(); } };
@@ -723,7 +742,7 @@ async function loadGaji() {
   try {
     const g = await api('getGaji', { dari: range.dari, sampai: range.sampai });
     if (my !== reqId) return;
-    if (!g || !g.dari || (g.rows.length && g.rows[0].kotor === undefined)) throw new Error('Apps Script masih versi lama. Tempel Code.gs yang baru, lalu Deploy > Manage deployments > Edit > New version > Deploy.');
+    if (!g || !g.dari || (g.rows.length && g.rows[0].segmen === undefined)) throw new Error('Apps Script masih versi lama. Tempel Code.gs yang baru, lalu Deploy > Manage deployments > Edit > New version > Deploy.');
     renderGaji(g);
   } catch (e) {
     if (my !== reqId) return;
@@ -739,13 +758,17 @@ function daysChips(g, r) {
   }).join('') + '</div>';
 }
 let lastGaji = null;
-const kasMode = 'lunas';   // kasbon selalu dikurangkan dari gaji; bisa diubah manual saat membayar
 const dLbl = d => hariN(d.tgl).slice(0, 3) + ' ' + tglS(d.tgl);
-// angka efektif: pembayaran yang sudah dicatat memakai catatan saat dibayar
-function eff(r) {
-  const b = r.bayar;
-  if (b) return { paid: true, upah: b.upah, hari: b.hari, pokok: b.pokok, jamLembur: b.jamLembur, upahLembur: b.upahLembur, bonus: b.bonus, kotor: b.kotor, potong: b.potong, bersih: b.bersih, tglBayar: b.tglBayar };
-  return { paid: false, upah: r.upah, hari: r.totalHari, pokok: r.pokok, jamLembur: r.lembur, upahLembur: r.upahLembur, bonus: r.bonus, kotor: r.kotor, potong: 0, bersih: r.kotor, tglBayar: '' };
+// angka satu bagian periode: yang sudah dibayar memakai catatan saat dibayar, yang belum memakai perkiraan (kasbon dikurangkan otomatis)
+function effSeg(sg) {
+  if (sg.tipe === 'bayar') {
+    const b = sg.bayar;
+    return { paid: true, dari: sg.dari, sampai: sg.sampai, upah: b.upah, hari: b.hari, pokok: b.pokok, jamLembur: b.jamLembur, upahLembur: b.upahLembur, bonus: b.bonus, kotor: b.kotor,
+             potong: b.potong, bersih: b.bersih, tglBayar: b.tglBayar, saldoAwal: sg.saldoAwal, kasbon: sg.kasbon, sisa: sg.saldoAkhir, detail: sg.detail };
+  }
+  const p = Math.round(sg.potongDefault);
+  return { paid: false, dari: sg.dari, sampai: sg.sampai, upah: sg.upah, hari: sg.totalHari, pokok: sg.pokok, jamLembur: sg.lembur, upahLembur: sg.upahLembur, bonus: sg.bonus, kotor: sg.kotor,
+           potong: p, bersih: sg.kotor - p, tglBayar: '', saldoAwal: sg.saldoAwal, kasbon: sg.kasbon, sisa: sg.saldoSebelum - p, detail: sg.detail };
 }
 function ketText(r) {
   return (r.detail || []).filter(d => d.bonus > 0 || d.kasbon > 0).map(d => {
@@ -753,78 +776,98 @@ function ketText(r) {
     return (d.kasbon > 0 ? 'Kasbon ' + tglS(d.tgl) + ': ' + rp(d.kasbon) : '') + (d.kasbon > 0 && d.bonus > 0 ? '; ' : '') + (d.bonus > 0 ? 'Bonus ' + tglS(d.tgl) + ': ' + rp(d.bonus) : '') + k;
   }).join('<br>');
 }
+const ST = { lunas: ['ok', '✓ Lunas'], sebagian: ['mid', '◐ Sebagian dibayar'], belum: ['warn', 'Belum dibayar'], kosong: ['mute', 'Tidak ada gaji'] };
+function stBadge(st) { const x = ST[st] || ST.kosong; return '<span class="bd ' + x[0] + '">' + x[1] + '</span>'; }
+
+function segHtml(r, i, j) {
+  const sg = r.segmen[j], e = effSeg(sg);
+  const payable = sg.tipe === 'belum' && sg.kotor > 0 && !sg.tabrakan.length;
+  const bd = e.paid ? '<span class="bd ok">✓ Dibayar ' + tglS(e.tglBayar) + '</span>' : sg.kotor > 0 ? '<span class="bd warn">Belum dibayar</span>' : '<span class="bd mute">Tidak ada gaji</span>';
+  let h = '<div class="sg ' + (e.paid ? 'paid' : 'unpaid') + '"><div class="sg-title"><span>' + periode(sg.dari, sg.sampai) + '</span>' + bd + '</div>' +
+    '<div class="trio"><div><small>Gaji</small><b>' + idr(e.kotor) + '</b></div>' +
+    '<div><small>Kasbon ' + (e.paid ? 'dipotong' : 'diterima') + '</small><b class="' + (e.potong ? 'neg' : '') + '">' + (e.potong ? '− ' + idr(e.potong) : '–') + '</b></div>' +
+    '<div class="hl"><small>' + (e.paid ? 'Sudah dibayar' : 'Tinggal dibayar') + '</small><b>' + idr(e.bersih) + '</b></div></div>';
+  if (e.sisa > 0) h += '<div class="sisa">Kasbon belum terbayar ' + idr(e.sisa) + (e.paid ? '' : ', dibawa ke periode berikutnya') + '</div>';
+  if (!e.paid && sg.kotor <= 0 && sg.kasbon > 0) h += '<div class="sisa">Belum ada gaji untuk dipotong. Kasbon ' + idr(sg.kasbon) + ' tercatat sebagai saldo.</div>';
+  h += '<div class="sgact">' + (payable ? '<button type="button" class="btn btnPay" data-i="' + i + '" data-j="' + j + '">💵 Bayar gaji</button>' : '') +
+    ((e.paid || sg.kotor > 0 || sg.kasbon > 0) ? '<button type="button" class="btn sec btnSlip" data-i="' + i + '" data-j="' + j + '">🧾 Cetak slip</button>' : '') + '</div>';
+  if (e.paid) h += '<div style="text-align:center"><button type="button" class="link-red btnCancel" data-i="' + i + '" data-j="' + j + '">Batalkan pembayaran</button></div>';
+  return h + '</div>';
+}
+function rincianHtml(r, multi) {
+  return r.segmen.map(sg => {
+    const e = effSeg(sg), det = e.detail || [];
+    const bons = det.filter(d => d.bonus > 0).map(d => '<div class="line"><span>Bonus · ' + dLbl(d) + (d.cat ? ' (' + esc(d.cat) + ')' : '') + '</span><b>' + idr(d.bonus) + '</b></div>').join('');
+    const kas = det.filter(d => d.kasbon > 0).map(d => '<div class="line"><span>Kasbon diambil · ' + dLbl(d) + (d.cat ? ' (' + esc(d.cat) + ')' : '') + '</span><b>' + idr(d.kasbon) + '</b></div>').join('');
+    return (multi ? '<div class="klabel">' + periode(sg.dari, sg.sampai) + '</div>' : '') +
+      '<div class="line"><span>Upah pokok (' + jam(e.hari) + ' hari × ' + idr(e.upah) + ')</span><b>' + idr(e.pokok) + '</b></div>' +
+      (e.upahLembur ? '<div class="line"><span>Lembur ' + jam(e.jamLembur) + ' jam</span><b>' + idr(e.upahLembur) + '</b></div>' : '') + bons +
+      '<div class="line tot"><span><b>Gaji kotor</b></span><b>' + idr(e.kotor) + '</b></div>' +
+      ((kas || e.saldoAwal > 0 || e.potong > 0) ? '<div class="klabel">KASBON</div>' + kas +
+        (e.saldoAwal > 0 ? '<div class="line"><span>Saldo kasbon sebelum bagian ini</span><b>' + idr(e.saldoAwal) + '</b></div>' : '') +
+        (e.potong > 0 ? '<div class="line neg"><span>' + (e.paid ? 'Dipotong dari gaji' : 'Dikurangkan dari gaji') + '</span><b>− ' + idr(e.potong) + '</b></div>' : '') +
+        (e.sisa > 0 ? '<div class="line"><span>Sisa kasbon</span><b>' + idr(e.sisa) + '</b></div>' : '') : '') +
+      '<div class="line tot"><span><b>' + (e.paid ? 'Dibayarkan' : 'Tinggal dibayar (perkiraan)') + '</b></span><b>' + idr(e.bersih) + '</b></div>';
+  }).join('');
+}
+function dayStrip(g, r) {
+  if (g.days.length > 31) return '';
+  const any = r.cover.some(x => x);
+  return '<div class="days">' + g.days.map((d, k) => {
+    const v = r.hari[k];
+    return '<div class="' + (r.cover[k] ? 'cv ' : '') + (v === 1 ? 'hd' : v > 0 ? 'hf' : '') + '">' + hariN(d).slice(0, 3) + '<b>' + (v === 1 ? '✓' : v > 0 ? '½' : '–') + '</b>' + tglS(d) + '</div>';
+  }).join('') + '</div>' + (any ? '<div class="legend">Kotak hijau = hari yang sudah dibayar.</div>' : '');
+}
+
 function renderGaji(g) {
   lastGaji = g;
   const t = g.tot, s = g.settings, nd = g.days.length;
-  const kosong = g.rows.every(r => r.totalHari === 0 && r.bonus === 0 && r.kasbon === 0 && !r.bayar);
+  const kosong = g.rows.every(r => r.totalHari === 0 && r.bonus === 0 && r.kasbon === 0 && !r.segmen.some(x => x.tipe === 'bayar'));
   if (!g.rows.length || kosong) {
     $('gajiOut').innerHTML = '<div class="card empty"><b>Belum ada absensi</b>Tidak ada data absensi pada ' + periode(g.dari, g.sampai) + '.<br>Isi absensi dulu di tab Absen.</div>'; return;
   }
-  // pratinjau: yang sudah dibayar memakai angka tercatat, yang belum memakai pilihan kasbon di atas
-  const PV = g.rows.map(r => {
-    const e = eff(r);
-    if (e.paid) return { paid: true, kotor: e.kotor, potong: e.potong, bersih: e.bersih };
-    const p = (kasMode === 'lunas') ? Math.round(r.potongDefault) : 0;
-    return { paid: false, kotor: r.kotor, potong: p, bersih: r.kotor - p };
-  });
-  let A = 0, B = 0, nB = 0, Pp = 0, anySaldo = false;
+  let A = 0, B = 0, nSeg = 0; const who = {};
+  g.rows.forEach(r => r.segmen.forEach(sg => {
+    const e = effSeg(sg);
+    if (e.paid) A += e.bersih; else if (sg.kotor > 0 && !sg.tabrakan.length) { B += e.bersih; nSeg++; who[r.nama] = 1; }
+  }));
+  const nB = Object.keys(who).length, TT = A + B, pct = TT > 0 ? Math.round(A / TT * 100) : 100;
+  let h = '<div class="noprint"><div class="big' + (nB ? '' : ' done') + '"><div class="l">' + (nB ? (B > 0 ? 'Uang yang perlu disiapkan' : 'Tidak ada uang yang perlu dibayarkan') : '✓ Semua gaji pada periode ini sudah dibayar') + '</div><div class="v">' + idr(nB ? B : A) + '</div>' +
+    '<div class="st"><span>' + (t.nLunas ? '✓ ' + t.nLunas + ' lunas' : '') + '</span><span>' + (t.nSebagian ? '◐ ' + t.nSebagian + ' sebagian' : '') + '</span><span>' + (t.nBelum ? t.nBelum + ' belum dibayar' : '') + '</span></div>' +
+    (TT > 0 ? '<div class="bar2"><i style="width:' + pct + '%"></i></div><div class="st"><span>Total ' + idr(TT) + '</span><span>sudah dibayar ' + idr(A) + '</span></div>' : '') + '</div>';
   g.rows.forEach((r, i) => {
-    if (PV[i].paid) A += PV[i].bersih;
-    else if (r.kotor > 0 && !r.tabrakan.length) { B += PV[i].bersih; Pp += PV[i].potong; nB++; if (r.saldoSebelum > 0) anySaldo = true; }
+    const multi = r.segmen.length > 1;
+    h += '<div class="card wc"><div class="sm-top"><div><b style="font-size:17px">' + esc(r.nama) + '</b><div class="muted">' + esc(r.jabatan) + ' · ' + jam(r.totalHari) + ' hari' + (r.lembur ? ' · lembur ' + jam(r.lembur) + ' jam' : '') + '</div></div>' + (multi ? stBadge(r.status) : '') + '</div>' +
+      r.segmen.map((_, j) => segHtml(r, i, j)).join('') +
+      '<details class="mini"><summary>Rincian dan hari kerja</summary>' + rincianHtml(r, multi) + dayStrip(g, r) + '</details></div>';
   });
-  const TT = A + B, pct = TT > 0 ? Math.round(A / TT * 100) : 100;
-  let h = '<div class="noprint"><div class="big' + (nB ? '' : ' done') + '"><div class="l">' + (nB ? (B > 0 ? 'Uang yang perlu disiapkan' : 'Tidak ada uang yang perlu dibayarkan') : '✓ Semua gaji periode ini sudah dibayar') + '</div><div class="v">' + idr(nB ? B : A) + '</div>' +
-    '<div class="st"><span>' + (nB ? (B > 0 ? nB + ' pekerja belum dibayar' : nB + ' pekerja gajinya habis untuk kasbon, tekan Bayar untuk mencatat') : t.nBayar + ' pekerja') + '</span></div>' +
-    (TT > 0 ? '<div class="bar2"><i style="width:' + pct + '%"></i></div><div class="st"><span>Total periode ini ' + idr(TT) + '</span><span>sudah dibayar ' + idr(A) + '</span></div>' : '') + '</div>';
-  g.rows.forEach((r, i) => {
-    const e = eff(r), det = r.detail || [], pv = PV[i];
-    const payable = !r.bayar && !r.tabrakan.length && r.kotor > 0;
-    const badge = e.paid ? '<span class="bd ok">✓ Dibayar ' + tglS(e.tglBayar) + '</span>' : r.tabrakan.length ? '<span class="bd warn">Sebagian periode sudah dibayar</span>' : r.kotor > 0 ? '<span class="bd warn">Belum dibayar</span>' : '';
-    const lines = det.filter(d => d.bonus > 0).map(d => '<div class="line"><span>Bonus · ' + dLbl(d) + (d.cat ? ' (' + esc(d.cat) + ')' : '') + '</span><b>' + idr(d.bonus) + '</b></div>').join('');
-    const kas = det.filter(d => d.kasbon > 0).map(d => '<div class="line"><span>Kasbon diambil · ' + dLbl(d) + (d.cat ? ' (' + esc(d.cat) + ')' : '') + '</span><b>' + idr(d.kasbon) + '</b></div>').join('');
-    const sisaK = e.paid ? r.saldoAkhir : (r.saldoSebelum - pv.potong);
-    const trio = '<div class="trio"><div><small>Gaji</small><b>' + idr(pv.kotor) + '</b></div>' +
-      '<div><small>Kasbon ' + (e.paid ? 'dipotong' : 'diterima') + '</small><b class="' + (pv.potong ? 'neg' : '') + '">' + (pv.potong ? '− ' + idr(pv.potong) : '–') + '</b></div>' +
-      '<div class="hl"><small>' + (e.paid ? 'Sudah dibayar' : 'Tinggal dibayar') + '</small><b>' + idr(r.tabrakan.length && !e.paid ? r.kotor : pv.bersih) + '</b></div></div>';
-    h += '<details class="wd"><summary><div class="sm"><div class="sm-top"><div><b>' + esc(r.nama) + '</b><div class="muted">' + esc(r.jabatan) + ' · ' + jam(e.hari) + ' hari' + (e.jamLembur ? ' · lembur ' + jam(e.jamLembur) + ' jam' : '') + '</div></div>' + badge + '</div>' + trio +
-      (sisaK > 0 ? '<div class="sisa">Kasbon belum terbayar ' + idr(sisaK) + (e.paid ? '' : ', dibawa ke periode berikutnya') + '</div>' : '') + '</div></summary><div class="brk">' +
-      '<div class="line"><span>Upah pokok (' + jam(e.hari) + ' hari × ' + idr(e.upah) + ')</span><b>' + idr(e.pokok) + '</b></div>' +
-      (e.upahLembur ? '<div class="line"><span>Lembur ' + jam(e.jamLembur) + ' jam</span><b>' + idr(e.upahLembur) + '</b></div>' : '') + lines +
-      '<div class="line tot"><span><b>Gaji kotor</b></span><b>' + idr(e.kotor) + '</b></div>' +
-      ((kas || r.saldoAwal > 0 || e.paid) ? '<div class="klabel">KASBON</div>' + kas +
-        (r.saldoAwal > 0 ? '<div class="line"><span>Saldo kasbon sebelum periode ini</span><b>' + idr(r.saldoAwal) + '</b></div>' : '') +
-        (e.paid ? '<div class="line neg"><span>Dipotong dari gaji</span><b>− ' + idr(e.potong) + '</b></div><div class="line"><span>Sisa kasbon</span><b>' + idr(r.saldoAkhir) + '</b></div>'
-                : (r.saldoSebelum > 0 ? '<div class="line"><span><b>Saldo kasbon saat ini</b><br><span class="muted">dipotong saat tombol Bayar ditekan</span></span><b>' + idr(r.saldoSebelum) + '</b></div>' : '')) : '') +
-      '<div class="line tot"><span><b>' + (e.paid ? 'Dibayarkan' : 'Yang dibayar (perkiraan)') + '</b></span><b>' + idr(e.paid ? e.bersih : pv.bersih) + '</b></div>' + daysChips(g, r) +
-      (r.tabrakan.length ? '<p class="muted" style="margin:10px 0 0">Periode ini beririsan dengan pembayaran ' + periode(r.tabrakan[0].dari, r.tabrakan[0].sampai) + '. Pilih periode yang sama persis dengan pembayaran itu, atau batalkan pembayarannya dulu.</p>' : '') +
-      '<div class="acts" style="margin:12px 0 0">' + (payable ? '<button type="button" class="btn btnPay" data-i="' + i + '">💵 Bayar gaji</button>' : '') +
-      '<button type="button" class="btn sec btnSlip" data-i="' + i + '">🧾 Cetak slip</button></div>' +
-      (e.paid ? '<div style="text-align:center"><button type="button" class="link-red btnCancel" data-i="' + i + '">Batalkan pembayaran</button></div>' : '') +
-      '</div></details>';
-  });
-  h += '<div class="acts">' + (nB > 0 ? '<button class="btn" id="btnPayAll">💵 Tandai semua dibayar (' + nB + ')</button>' : '') +
+  h += '<div class="acts">' + (nSeg > 0 ? '<button class="btn" id="btnPayAll">💵 Tandai semua dibayar (' + nSeg + ')</button>' : '') +
     '<button class="btn sec" id="btnSlipAll">🧾 Cetak slip semua</button></div>' +
     '<div class="acts"><button class="btn sec" id="btnPrint">🖨 Cetak daftar gabungan</button><button class="btn sec" id="btnSheet">Lihat tabel cetak</button></div>' +
-    '<p class="muted">Slip dicetak satu halaman per pekerja. Periode yang sudah dibayar terkunci: absensinya tidak bisa diubah kecuali pembayaran dibatalkan.</p></div>';
+    '<p class="muted">Bagian periode yang sudah dibayar terkunci: absensinya tidak bisa diubah kecuali pembayaran dibatalkan. Bagian yang belum dibayar bisa dibayar sendiri-sendiri.</p></div>';
 
+  // tabel cetak gabungan: satu baris per pekerja
   const showDays = nd <= 7;
-  const E = g.rows.map(eff);
-  const sum = k => E.reduce((a, x) => a + x[k], 0);
+  const agg = g.rows.map(r => {
+    let paid = 0, rest = 0;
+    r.segmen.forEach(sg => { const e = effSeg(sg); if (e.paid) paid += e.bersih; else if (sg.kotor > 0) rest += e.bersih; });
+    return { paid, rest };
+  });
+  const sumA = agg.reduce((a, x) => a + x.paid, 0), sumB = agg.reduce((a, x) => a + x.rest, 0);
   h += '<div class="sheet" id="gSheet"><div class="ttl">DAFTAR UPAH PEKERJA</div>' +
     '<div class="info"><b>Proyek:</b> ' + esc(s.proyek) + '</div>' +
     '<div class="info"><b>Periode:</b> ' + periode(g.dari, g.sampai) + ' (' + nd + ' hari)</div>' +
-    '<div class="info">Lembur dihitung setelah jam ' + esc(s.batas) + '; tarif lembur/jam = upah per hari ÷ ' + s.pembagi + ' × ' + s.faktor + '. Kasbon dipotong saat pembayaran.</div>' +
+    '<div class="info">Lembur dihitung setelah jam ' + esc(s.batas) + '; tarif lembur/jam = upah per hari ÷ ' + s.pembagi + ' × ' + s.faktor + '. Kasbon dikurangkan dari gaji.</div>' +
     '<div class="wrap"><table><thead><tr><th>No</th><th>Nama Pekerja</th><th>Jabatan</th><th>Upah / Hari</th>' +
     (showDays ? g.days.map(d => '<th>' + hariN(d).slice(0, 3) + '<br>' + tglS(d) + '</th>').join('') : '') +
-    '<th>Total Hari</th><th>Lembur (jam)</th><th>Upah Pokok</th><th>Upah Lembur</th><th>Bonus</th><th>Gaji Kotor</th><th>Kasbon Diambil</th><th>Potong Kasbon</th><th>Dibayarkan</th><th>Saldo Kasbon</th><th>Keterangan</th><th>Tanda Tangan</th></tr></thead><tbody>';
+    '<th>Total Hari</th><th>Lembur (jam)</th><th>Upah Pokok</th><th>Upah Lembur</th><th>Bonus</th><th>Gaji Kotor</th><th>Kasbon Diterima</th><th>Sudah Dibayar</th><th>Tinggal Dibayar</th><th>Saldo Kasbon</th><th>Status</th><th>Keterangan</th><th>Tanda Tangan</th></tr></thead><tbody>';
   g.rows.forEach((r, i) => {
-    const e = E[i];
-    h += '<tr style="height:28px"><td>' + (i + 1) + '</td><td class="l">' + esc(r.nama) + '</td><td class="l">' + esc(r.jabatan) + '</td><td class="r">' + rp(e.upah) + '</td>' +
+    h += '<tr style="height:28px"><td>' + (i + 1) + '</td><td class="l">' + esc(r.nama) + '</td><td class="l">' + esc(r.jabatan) + '</td><td class="r">' + rp(r.upah) + '</td>' +
       (showDays ? r.hari.map(v => '<td>' + (v ? (v === 1 ? '1' : '0,5') : '') + '</td>').join('') : '') +
-      '<td>' + jam(e.hari) + '</td><td>' + (e.jamLembur ? jam(e.jamLembur) : '') + '</td><td class="r">' + rp(e.pokok) + '</td><td class="r">' + rp(e.upahLembur) + '</td><td class="r">' + rp(e.bonus) + '</td><td class="r"><b>' + rp(e.kotor) + '</b></td>' +
-      '<td class="r">' + rp(r.kasbon) + '</td><td class="r">' + (e.paid ? rp(e.potong) : '') + '</td><td class="r"><b>' + (e.paid ? rp(e.bersih) : 'belum') + '</b></td><td class="r">' + rp(r.saldoAkhir) + '</td><td class="ket">' + ketText(r) + '</td><td></td></tr>';
+      '<td>' + jam(r.totalHari) + '</td><td>' + (r.lembur ? jam(r.lembur) : '') + '</td><td class="r">' + rp(r.pokok) + '</td><td class="r">' + rp(r.upahLembur) + '</td><td class="r">' + rp(r.bonus) + '</td><td class="r"><b>' + rp(r.kotor) + '</b></td>' +
+      '<td class="r">' + rp(r.kasbon) + '</td><td class="r">' + rp(agg[i].paid) + '</td><td class="r"><b>' + rp(agg[i].rest) + '</b></td><td class="r">' + rp(r.saldoAkhir) + '</td><td>' + (ST[r.status] || ST.kosong)[1].replace('✓ ', '').replace('◐ ', '') + '</td><td class="ket">' + ketText(r) + '</td><td></td></tr>';
   });
-  h += '<tr><th colspan="' + (4 + (showDays ? nd : 0)) + '">TOTAL</th><th>' + jam(sum('hari')) + '</th><th>' + jam(sum('jamLembur')) + '</th><th class="r">' + rp(sum('pokok')) + '</th><th class="r">' + rp(sum('upahLembur')) + '</th><th class="r">' + rp(sum('bonus')) + '</th><th class="r">' + rp(sum('kotor')) + '</th><th class="r">' + rp(t.kasbon) + '</th><th class="r">' + rp(t.potong) + '</th><th class="r">' + rp(t.bersih) + '</th><th class="r">' + rp(t.saldoAkhir) + '</th><th></th><th></th></tr></tbody></table></div>' +
+  h += '<tr><th colspan="' + (4 + (showDays ? nd : 0)) + '">TOTAL</th><th>' + jam(t.totalHari) + '</th><th>' + jam(t.lembur) + '</th><th class="r">' + rp(t.pokok) + '</th><th class="r">' + rp(t.upahLembur) + '</th><th class="r">' + rp(t.bonus) + '</th><th class="r">' + rp(t.kotor) + '</th><th class="r">' + rp(t.kasbon) + '</th><th class="r">' + rp(sumA) + '</th><th class="r">' + rp(sumB) + '</th><th class="r">' + rp(t.saldoAkhir) + '</th><th></th><th></th><th></th></tr></tbody></table></div>' +
     '<div class="sign"><div>Dibuat oleh,<div class="sp"></div>(.......................)<br>Pengawas / Mandor</div><div>Diperiksa oleh,<div class="sp"></div>(.......................)<br>Admin</div><div>Disetujui oleh,<div class="sp"></div>(.......................)<br>Pemilik</div></div></div>';
   $('gajiOut').innerHTML = h;
 }
@@ -834,12 +877,12 @@ function openModal(html) { $('modal').innerHTML = '<div class="sheetm">' + html 
 function closeModal() { $('modal').classList.add('hide'); $('modal').innerHTML = ''; }
 $('modal').addEventListener('click', e => { if (e.target === $('modal')) closeModal(); });
 
-function openPay(i) {
-  const g = lastGaji, r = g.rows[i];
-  const maxP = Math.max(0, Math.min(r.saldoSebelum, r.kotor));
-  openModal('<h3>Bayar gaji: ' + esc(r.nama) + '</h3><div class="muted">' + periode(g.dari, g.sampai) + '</div>' +
-    '<div class="mrow" style="margin-top:8px"><span>Gaji (' + jam(r.totalHari) + ' hari' + (r.upahLembur ? ' + lembur' : '') + (r.bonus ? ' + bonus' : '') + ')</span><b>' + idr(r.kotor) + '</b></div>' +
-    '<div class="mrow"><span>Kasbon yang sudah diterima' + (r.saldoAwal > 0 ? '<br><span class="muted">termasuk sisa sebelumnya ' + idr(r.saldoAwal) + '</span>' : '') + '</span><b>' + idr(r.saldoSebelum) + '</b></div>' +
+function openPay(i, j) {
+  const g = lastGaji, r = g.rows[i], sg = r.segmen[j];
+  const maxP = Math.max(0, Math.min(sg.saldoSebelum, sg.kotor));
+  openModal('<h3>Bayar gaji: ' + esc(r.nama) + '</h3><div class="muted">' + periode(sg.dari, sg.sampai) + '</div>' +
+    '<div class="mrow" style="margin-top:8px"><span>Gaji (' + jam(sg.totalHari) + ' hari' + (sg.upahLembur ? ' + lembur' : '') + (sg.bonus ? ' + bonus' : '') + ')</span><b>' + idr(sg.kotor) + '</b></div>' +
+    '<div class="mrow"><span>Kasbon yang sudah diterima' + (sg.saldoAwal > 0 ? '<br><span class="muted">termasuk sisa sebelumnya ' + idr(sg.saldoAwal) + '</span>' : '') + '</span><b>' + idr(sg.saldoSebelum) + '</b></div>' +
     '<div class="mrow total"><span>Tinggal dibayarkan</span><b id="pBersih"></b></div>' +
     '<div class="mrow"><span>Sisa kasbon belum terbayar</span><b id="pSisa"></b></div>' +
     (maxP > 0
@@ -854,8 +897,8 @@ function openPay(i) {
   const inp = $('pPotong');
   const upd = () => {
     const p = Number(inp.value) || 0, bad = p < 0 || p > maxP, q = Math.min(Math.max(p, 0), maxP);
-    $('pBersih').textContent = idr(r.kotor - q); $('pBersih').style.color = bad ? 'var(--bad)' : '';
-    $('pSisa').textContent = bad ? 'Potongan maksimal ' + idr(maxP) : idr(r.saldoSebelum - q);
+    $('pBersih').textContent = idr(sg.kotor - q); $('pBersih').style.color = bad ? 'var(--bad)' : '';
+    $('pSisa').textContent = bad ? 'Potongan maksimal ' + idr(maxP) : idr(sg.saldoSebelum - q);
   };
   inp.addEventListener('input', upd); upd();
   $('modal').querySelectorAll('.chip').forEach(c => c.onclick = () => { inp.value = c.dataset.p; upd(); });
@@ -866,24 +909,31 @@ function openPay(i) {
     if (!$('pTgl').value) { snack('err', 'Tanggal bayar kosong', 'Isi tanggal pembayaran.'); return; }
     const btn = $('pSimpan'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Menyimpan';
     try {
-      const res = await api('bayar', { dari: g.dari, sampai: g.sampai, nama: r.nama, potong: p, tglBayar: $('pTgl').value, cat: $('pCat').value.trim() });
+      const res = await api('bayar', { dari: sg.dari, sampai: sg.sampai, nama: r.nama, potong: p, tglBayar: $('pTgl').value, cat: $('pCat').value.trim() });
       closeModal();
-      snack('ok', 'Pembayaran ' + r.nama + ' tersimpan', 'Dibayarkan ' + idr(res.bersih) + (res.potong ? ' (setelah kasbon ' + idr(res.potong) + ')' : '') + (res.sisaKasbon > 0 ? '. Sisa kasbon ' + idr(res.sisaKasbon) : '') + '.');
+      snack('ok', 'Pembayaran ' + r.nama + ' tersimpan', periode(sg.dari, sg.sampai) + ': dibayarkan ' + idr(res.bersih) + (res.potong ? ' (setelah kasbon ' + idr(res.potong) + ')' : '') + (res.sisaKasbon > 0 ? '. Sisa kasbon ' + idr(res.sisaKasbon) : '') + '.');
       await loadGaji();
       const ix = lastGaji ? lastGaji.rows.findIndex(x => x.nama === r.nama) : -1;
-      if (ix >= 0 && confirm('Cetak slip ' + r.nama + ' sekarang?')) printSlips([ix]);
+      const jx = ix >= 0 ? lastGaji.rows[ix].segmen.findIndex(x => x.tipe === 'bayar' && x.dari === sg.dari && x.sampai === sg.sampai) : -1;
+      if (ix >= 0 && jx >= 0 && confirm('Cetak slip ' + r.nama + ' sekarang?')) printSlips([[ix, jx]]);
     } catch (e) { btn.disabled = false; btn.textContent = 'Simpan pembayaran'; handleErr(e); }
   };
 }
 
 function openPayAll() {
-  const g = lastGaji;
-  const list = g.rows.filter(r => !r.bayar && !r.tabrakan.length && r.kotor > 0);
-  if (!list.length) { snack('info', 'Tidak ada yang perlu dibayar', 'Semua pekerja pada periode ini sudah dibayar atau belum punya gaji.'); return; }
-  const c = list.map(r => { const p = Math.round(r.potongDefault); return { r, p, b: r.kotor - p }; });
+  const g = lastGaji, c = [];
+  g.rows.forEach(r => {
+    let extra = 0;   // potongan bagian sebelumnya pada pekerja yang sama ikut mengurangi saldo bagian berikutnya
+    r.segmen.forEach(sg => {
+      if (sg.tipe !== 'belum' || sg.kotor <= 0 || sg.tabrakan.length) return;
+      const p = Math.max(0, Math.min(sg.saldoSebelum - extra, sg.kotor)); extra += p;
+      c.push({ nama: r.nama, sg, p, b: sg.kotor - p });
+    });
+  });
+  if (!c.length) { snack('info', 'Tidak ada yang perlu dibayar', 'Semua bagian periode sudah dibayar atau belum punya gaji.'); return; }
   const tot = c.reduce((a, x) => a + x.b, 0);
-  openModal('<h3>Tandai semua dibayar</h3><div class="muted">' + periode(g.dari, g.sampai) + ' · ' + list.length + ' pekerja</div>' +
-    '<div style="margin-top:8px">' + c.map(x => '<div class="mrow"><span>' + esc(x.r.nama) + '<br><span class="muted">gaji ' + idr(x.r.kotor) + (x.p ? ' − kasbon ' + idr(x.p) : '') + '</span></span><b>' + idr(x.b) + '</b></div>').join('') + '</div>' +
+  openModal('<h3>Tandai semua dibayar</h3><div class="muted">' + periode(g.dari, g.sampai) + ' · ' + c.length + ' pembayaran</div>' +
+    '<div style="margin-top:8px">' + c.map(x => '<div class="mrow"><span>' + esc(x.nama) + '<br><span class="muted">' + periode(x.sg.dari, x.sg.sampai) + ' · gaji ' + idr(x.sg.kotor) + (x.p ? ' − kasbon ' + idr(x.p) : '') + '</span></span><b>' + idr(x.b) + '</b></div>').join('') + '</div>' +
     '<div class="mrow total"><span>Total dibayarkan</span><b>' + idr(tot) + '</b></div>' +
     '<div class="muted" style="margin-top:6px">Kasbon dikurangkan otomatis dari gaji. Untuk mengatur potongan per orang (misalnya cicilan), bayar satu per satu lewat tombol Bayar gaji.</div>' +
     '<label class="fld" style="margin-top:12px">Tanggal bayar<input type="date" id="pTgl" value="' + fmt(new Date()) + '"></label>' +
@@ -895,32 +945,31 @@ function openPayAll() {
     try {
       const res = await api('bayarSemua', { dari: g.dari, sampai: g.sampai, tglBayar: $('pTgl').value, mode: 'lunas' });
       closeModal();
-      snack('ok', res.n + ' pekerja ditandai dibayar', 'Total dibayarkan ' + idr(res.bersih) + (res.potong ? ', kasbon dikurangkan ' + idr(res.potong) : '') + '.');
+      snack('ok', res.n + ' pembayaran dicatat', 'Total dibayarkan ' + idr(res.bersih) + (res.potong ? ', kasbon dikurangkan ' + idr(res.potong) : '') + '.');
       await loadGaji();
-      if (lastGaji && confirm('Cetak slip semua pekerja sekarang?')) { const idx = []; lastGaji.rows.forEach((x, i) => { if (x.bayar) idx.push(i); }); printSlips(idx); }
+      if (lastGaji && confirm('Cetak slip sekarang?')) printSlips(allSlipPairs(true));
     } catch (e) { btn.disabled = false; btn.textContent = 'Simpan pembayaran'; handleErr(e); }
   };
 }
 
-async function cancelPay(i) {
-  const r = lastGaji.rows[i], b = r.bayar;
+async function cancelPay(i, j) {
+  const r = lastGaji.rows[i], sg = r.segmen[j], b = sg.bayar;
   if (!confirm('Batalkan pembayaran ' + r.nama + ' untuk ' + periode(b.dari, b.sampai) + '?\n\nAbsensi periode ini bisa diedit lagi, dan potongan kasbon yang tercatat ikut dihapus.')) return;
   try {
     await api('batalBayar', { dari: b.dari, sampai: b.sampai, nama: r.nama });
-    snack('ok', 'Pembayaran dibatalkan', r.nama + ' kembali berstatus belum dibayar.');
+    snack('ok', 'Pembayaran dibatalkan', r.nama + ' (' + periode(b.dari, b.sampai) + ') kembali berstatus belum dibayar.');
     loadGaji();
   } catch (e) { handleErr(e); }
 }
 
 /* ---------- cetak: slip per pekerja & tabel ---------- */
 function setPage(css) { $('pageStyle').textContent = css; }
-function slipHtml(g, r) {
-  const s = g.settings, det = r.detail || [], e = eff(r);
-  const pot = e.paid ? e.potong : Math.round(r.potongDefault), net = e.kotor - pot;
+function slipHtml(g, r, sg) {
+  const s = g.settings, e = effSeg(sg), det = e.detail || [];
   const stat = v => v === 1 ? 'Hadir' : v > 0 ? '½ hari' : 'Tidak masuk';
   const lbl = d => hariN(d.tgl) + ', ' + tglS(d.tgl);
   let h = '<div class="slip"><div class="sl-ttl">SLIP UPAH PEKERJA</div><div class="sl-sub">' + esc(s.proyek) + '</div>' +
-    '<div class="sl-meta"><div><span>Nama</span>: <b>' + esc(r.nama) + '</b></div><div><span>Periode</span>: ' + periode(g.dari, g.sampai) + '</div>' +
+    '<div class="sl-meta"><div><span>Nama</span>: <b>' + esc(r.nama) + '</b></div><div><span>Periode</span>: ' + periode(e.dari, e.sampai) + '</div>' +
     '<div><span>Jabatan</span>: ' + esc(r.jabatan) + '</div><div><span>Upah per hari</span>: ' + idr(e.upah) + '</div>' +
     '<div><span>Status</span>: <b>' + (e.paid ? 'Dibayar ' + tgl(e.tglBayar) : 'BELUM DIBAYAR') + '</b></div></div>' +
     '<table><thead><tr><th>Tanggal</th><th>Kehadiran</th><th>Jam pulang</th><th>Lembur (jam)</th><th>Bonus (Rp)</th><th>Kasbon diambil (Rp)</th><th>Keterangan</th></tr></thead><tbody>';
@@ -928,7 +977,7 @@ function slipHtml(g, r) {
   det.forEach(d => {
     h += '<tr><td class="l">' + lbl(d) + '</td><td>' + stat(d.hadir) + '</td><td>' + (d.pulang || '-') + '</td><td>' + (d.lembur ? jam(d.lembur) : '-') + '</td><td class="r">' + rp(d.bonus) + '</td><td class="r">' + rp(d.kasbon) + '</td><td class="l">' + esc(d.cat || '') + '</td></tr>';
   });
-  h += '<tr class="tot"><td class="l">Total</td><td>' + jam(e.hari) + ' hari</td><td></td><td>' + (e.jamLembur ? jam(e.jamLembur) : '-') + '</td><td class="r">' + rp(r.bonus) + '</td><td class="r">' + rp(r.kasbon) + '</td><td></td></tr></tbody></table>';
+  h += '<tr class="tot"><td class="l">Total</td><td>' + jam(e.hari) + ' hari</td><td></td><td>' + (e.jamLembur ? jam(e.jamLembur) : '-') + '</td><td class="r">' + rp(e.bonus) + '</td><td class="r">' + rp(e.kasbon) + '</td><td></td></tr></tbody></table>';
   const kas = det.filter(d => d.kasbon > 0), bons = det.filter(d => d.bonus > 0);
   const lst = (arr, key) => arr.map(d => '<tr><td>' + lbl(d) + (d.cat ? ' — ' + esc(d.cat) : '') + '</td><td>' + idr(d[key]) + '</td></tr>').join('');
   h += '<h4>Kasbon yang sudah diterima</h4><table class="sl-sum">' + (kas.length ? lst(kas, 'kasbon') : '<tr><td>Tidak ada kasbon baru pada periode ini</td><td></td></tr>') + '</table>';
@@ -938,22 +987,30 @@ function slipHtml(g, r) {
     (e.upahLembur ? '<tr><td>Upah lembur (' + jam(e.jamLembur) + ' jam, lewat jam ' + esc(s.batas) + ')</td><td>' + idr(e.upahLembur) + '</td></tr>' : '') +
     (e.bonus ? '<tr><td>Bonus</td><td>+ ' + idr(e.bonus) + '</td></tr>' : '') +
     '<tr><td><b>Gaji kotor</b></td><td><b>' + idr(e.kotor) + '</b></td></tr>' +
-    (pot ? '<tr><td>Kasbon yang sudah diterima (dikurangkan)</td><td>− ' + idr(pot) + '</td></tr>' : '') +
-    '<tr class="grand"><td>' + (e.paid ? 'TOTAL DITERIMA' : 'TINGGAL DIBAYAR') + '</td><td>' + idr(net) + '</td></tr></table>';
-  if (r.saldoAwal > 0 || r.kasbon > 0 || pot > 0) {
+    (e.potong ? '<tr><td>Kasbon yang sudah diterima (dikurangkan)</td><td>− ' + idr(e.potong) + '</td></tr>' : '') +
+    '<tr class="grand"><td>' + (e.paid ? 'TOTAL DITERIMA' : 'TINGGAL DIBAYAR') + '</td><td>' + idr(e.bersih) + '</td></tr></table>';
+  if (e.saldoAwal > 0 || e.kasbon > 0 || e.potong > 0) {
     h += '<h4>Saldo kasbon</h4><table class="sl-sum">' +
-      '<tr><td>Saldo sebelum periode ini</td><td>' + idr(r.saldoAwal) + '</td></tr>' +
-      '<tr><td>Kasbon diambil pada periode ini</td><td>+ ' + idr(r.kasbon) + '</td></tr>' +
-      (pot ? '<tr><td>Dikurangkan dari gaji</td><td>− ' + idr(pot) + '</td></tr>' : '') +
-      '<tr><td><b>Sisa kasbon belum terbayar</b></td><td><b>' + idr(r.saldoSebelum - pot) + '</b></td></tr></table>';
+      '<tr><td>Saldo sebelum periode ini</td><td>' + idr(e.saldoAwal) + '</td></tr>' +
+      '<tr><td>Kasbon diambil pada periode ini</td><td>+ ' + idr(e.kasbon) + '</td></tr>' +
+      (e.potong ? '<tr><td>Dikurangkan dari gaji</td><td>− ' + idr(e.potong) + '</td></tr>' : '') +
+      '<tr><td><b>Sisa kasbon belum terbayar</b></td><td><b>' + idr(e.sisa) + '</b></td></tr></table>';
   }
   h += '<div class="sl-sign"><div>Penerima,<div class="sp"></div>(' + esc(r.nama) + ')</div><div>Pemberi,<div class="sp"></div>(.......................)</div></div>' +
     '<div class="sl-foot">Dicetak ' + tgl(fmt(new Date())) + '</div></div>';
   return h;
 }
-function printSlips(idxs) {
-  const g = lastGaji; if (!g || !idxs.length) return;
-  $('printArea').innerHTML = idxs.map(i => slipHtml(g, g.rows[i])).join('');
+function allSlipPairs(onlyPaid) {
+  const out = [];
+  lastGaji.rows.forEach((r, i) => r.segmen.forEach((sg, j) => {
+    const e = effSeg(sg);
+    if (onlyPaid ? e.paid : (e.paid || sg.kotor > 0 || sg.kasbon > 0)) out.push([i, j]);
+  }));
+  return out;
+}
+function printSlips(pairs) {
+  const g = lastGaji; if (!g || !pairs.length) return;
+  $('printArea').innerHTML = pairs.map(p => slipHtml(g, g.rows[p[0]], g.rows[p[0]].segmen[p[1]])).join('');
   document.body.classList.add('printing-slip');
   setPage('@page{size:A4 portrait;margin:12mm}');
   window.print();
@@ -968,14 +1025,12 @@ window.addEventListener('afterprint', () => {
   setPage('@page{size:A4 landscape;margin:10mm}');
 });
 $('gajiOut').addEventListener('click', e => {
-  const sl = e.target.closest('.btnSlip'); if (sl) { printSlips([Number(sl.dataset.i)]); return; }
-  const py = e.target.closest('.btnPay'); if (py) { openPay(Number(py.dataset.i)); return; }
-  const cn = e.target.closest('.btnCancel'); if (cn) { cancelPay(Number(cn.dataset.i)); return; }
+  const ij = el => [Number(el.dataset.i), Number(el.dataset.j)];
+  const sl = e.target.closest('.btnSlip'); if (sl) { printSlips([ij(sl)]); return; }
+  const py = e.target.closest('.btnPay'); if (py) { openPay(...ij(py)); return; }
+  const cn = e.target.closest('.btnCancel'); if (cn) { cancelPay(...ij(cn)); return; }
   if (e.target.closest('#btnPayAll')) { openPayAll(); return; }
-  if (e.target.closest('#btnSlipAll')) {
-    const idx = []; lastGaji.rows.forEach((r, i) => { if (r.totalHari > 0 || r.bonus > 0 || r.kasbon > 0 || r.bayar) idx.push(i); });
-    printSlips(idx); return;
-  }
+  if (e.target.closest('#btnSlipAll')) { printSlips(allSlipPairs(false)); return; }
   if (e.target.closest('#btnPrint')) { printTable(); return; }
   if (e.target.closest('#btnSheet')) {
     const el = $('gSheet'); el.classList.toggle('show');
@@ -1018,7 +1073,7 @@ function renderRekap(r) {
     const tg = tinggalOf(x);
     h += '<details class="wd"><summary><div class="sm"><div class="sm-top"><div><b>' + esc(x.nama) + '</b><div class="muted">' + esc(x.jabatan) + ' · ' + jam(x.totalHari) + ' hari' + (x.lembur ? ' · lembur ' + jam(x.lembur) + ' jam' : '') + '</div></div></div>' +
       '<div class="trio"><div><small>Gaji</small><b>' + idr(x.kotor) + '</b></div><div><small>Kasbon diterima</small><b class="' + (x.kasbon ? 'neg' : '') + '">' + (x.kasbon ? '− ' + idr(x.kasbon) : '–') + '</b></div><div class="hl"><small>Tinggal dibayar</small><b>' + idr(tg) + '</b></div></div></div></summary><div class="brk">' +
-      r.segments.map((sg, i) => '<div class="line"><span>Gaji ' + segTxt(sg) + '</span><b>' + idr(x.per[i]) + '</b></div>').join('') +
+      r.segments.map((sg, i) => '<div class="line"><span>Gaji ' + segTxt(sg) + ' ' + ({ bayar: '<span class="bd ok">✓ dibayar</span>', sebagian: '<span class="bd mid">◐ sebagian</span>', belum: '<span class="bd warn">belum dibayar</span>' }[x.st[i]] || '') + '</span><b>' + idr(x.per[i]) + '</b></div>').join('') +
       '<div class="line tot"><span><b>Gaji kotor</b></span><b>' + idr(x.kotor) + '</b></div>' +
       ((x.kasbon || x.potong || x.saldoAkhir) ? '<div class="klabel">KASBON</div>' +
         '<div class="line"><span>Diterima pada periode ini</span><b>' + idr(x.kasbon) + '</b></div>' +
@@ -1028,7 +1083,7 @@ function renderRekap(r) {
   });
   if (r.segments.length > 1) {
     h += '<details class="wd"><summary><div><b>Gaji kotor per minggu</b></div><div class="amt">' + r.segments.length + ' minggu</div></summary><div class="brk">' +
-      r.segments.map((sg, i) => '<div class="line"><span>' + segTxt(sg) + '</span><b>' + idr(r.colTot[i]) + '</b></div>').join('') + '</div></details>';
+      r.segments.map((sg, i) => '<div class="line"><span>' + segTxt(sg) + '<br><span class="muted">' + (r.colBelum[i] ? r.colBelum[i] + ' pekerja belum dibayar' : '✓ semua sudah dibayar') + '</span></span><b>' + idr(r.colTot[i]) + '</b></div>').join('') + '</div></details>';
   }
   h += '<div class="acts"><button class="btn" id="btnPrint2">🖨 Cetak rekap</button><button class="btn sec" id="btnSheet2">Lihat tabel cetak</button></div></div>';
   h += '<div class="sheet" id="rSheet"><div class="ttl">REKAP GAJI PEKERJA</div><div class="info"><b>Proyek:</b> ' + esc(r.settings.proyek) + '</div><div class="info"><b>Periode:</b> ' + periode(r.dari, r.sampai) + '</div>' +
